@@ -158,6 +158,10 @@ async function refresh(){
       (results.length?results.map((x,i)=>{const b=x.bill||{};return `<div class="item ${x.ok?'ok':'x'}"><b>${esc(b.supplier||'Bill')} · ${esc(b.bill_no||'')} · ₹${inr(b.grand_total)}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</small><br>${x.ok&&x.csv?`<button data-i="${i}">Download CSV</button>`:`<small style="color:var(--red)">Totals do not match — fix it on a shop computer.</small>`}</div>`}).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
   }catch(e){$('#list').innerHTML='<p class="small">Could not load the list — check the internet.</p>'}
 }
+// An opened slip (printed or downloaded) stays at least 5 more minutes. It is removed 30 minutes after 'at'.
+async function keep(x){if(x.at+30*60000-Date.now()>=5*60000)return;const p='/contents/chq/out/'+x.id+'.json',r=await gh('GET',p);if(r.status!==200)return;
+  const d=JSON.parse(b64utf8(r.body.content));d.at=Math.max(d.at,Date.now()-25*60000);
+  if((await gh('PUT',p,{message:'update',content:utf8b64(JSON.stringify(d)),sha:r.body.sha})).status<300)x.at=d.at}
 // Print: the slip pages are the JPEGs inside the PDF; only they go to the printer.
 const PRNCSS='#prn{display:none}@media print{@page{size:A4 landscape;margin:0}html,body{margin:0!important;padding:0!important;background:#fff!important}body>*{display:none!important}body>#prn{display:block!important}#prn img{display:block;width:100%;height:auto;max-height:100vh;object-fit:contain;break-inside:avoid}#prn img+img{break-before:page}}';
 function slipImages(b64){const s=atob(b64),out=[];let i=0;while((i=s.indexOf('/DCTDecode',i))>=0){const a=s.indexOf('\xff\xd8\xff',i),e=s.indexOf('endstream',a);if(a<0||e<0)break;const d=s.slice(a,e);out.push('data:image/jpeg;base64,'+btoa(d.slice(0,d.lastIndexOf('\xff\xd9')+2)));i=e}return out}
@@ -165,6 +169,7 @@ async function preparePrint(b64){let box=document.getElementById('prn');if(!box)
   const urls=slipImages(b64);if(!urls.length)throw new Error('No slip pages found');
   box.replaceChildren(...urls.map(u=>{const im=new Image();im.src=u;return im}));await Promise.all([...box.children].map(im=>im.decode().catch(()=>{})))}
 $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const x=results[+i];
+  if(mode==='chq')keep(x).catch(()=>{});
   if(e.target.dataset.p){preparePrint(x.pdf).then(()=>window.print()).catch(()=>{show($('#msg'),'Could not print. Use Download slip PDF.')});return}
   const blob=mode==='chq'?new Blob([Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0))],{type:'application/pdf'}):new Blob([x.csv],{type:'text/csv'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=x.file||(mode==='chq'?'slip.pdf':'bill.csv');document.body.appendChild(a);a.click();a.remove()});
@@ -174,13 +179,13 @@ $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)re
 $('#banks').addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(!b)return;$('#bank').value=b.dataset.b;$('#msg').className='msg';
   document.querySelectorAll('#banks button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
 $('#ref').addEventListener('click',refresh);
-$('#tabs').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m||m===mode)return;mode=m;const c=m==='chq';
+$('#tabs').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m||m===mode)return;mode=m;store.set('tab',m);const c=m==='chq';
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   $('#title').textContent=c?'Send a cheque photo':'Send a bill photo';$('#bankBox').hidden=!c;$('#pages').hidden=c;
   $('#send').textContent=c?'Send cheque':'Send bill';$('#h2').textContent=c?'Cheque slips':'Bills and CSVs';
   $('#info').textContent=c?'Check the slip against the cheque before you print it. Slips are deleted after 30 minutes.':'The CSV appears here a few minutes after sending. Download it soon: photos and CSVs are deleted after 30 minutes.';
   photos=[];results=[];draw();$('#msg').className='msg';$('#list').innerHTML='<p class="small">Loading…</p>';refresh()});
-function start(){$('#tabs').hidden=false;$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
+function start(){$('#tabs').hidden=false;$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';if(store.get('tab')==='chq'&&mode!=='chq')$('#tabs button[data-m=chq]').click();else refresh();setInterval(refresh,30000)}
 $('#saveCode').addEventListener('click',()=>{store.set('code',$('#code').value.trim());if(loadCode())start();else alert0()});
 function alert0(){$('#code').style.borderColor='var(--red)'}
 if(loadCode())start();else $('#setup').hidden=false;
