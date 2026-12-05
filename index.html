@@ -70,7 +70,7 @@ input[type=text]{background:#fff;border-radius:14px;min-height:56px}
     <div class="msg" id="msg"></div>
 
     <h2 id="h2">Bills and CSVs</h2>
-    <p class="small" id="info">The CSV appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.</p>
+    <p class="small" id="info">The CSV appears here a few minutes after sending. Download it soon: photos and CSVs are deleted after 30 minutes.</p>
     <button class="btn gal" id="ref">&#8635; Refresh</button>
     <div id="list"><p class="small">Loading…</p></div>
   </section>
@@ -150,7 +150,8 @@ async function refresh(){
     }
     if(m!==mode)return;
     const done=new Set(results.map(x=>x.id));
-    const pending=JSON.parse(store.get(mineKey())||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<45*60000);
+    results=results.filter(x=>Date.now()-x.at<30*60000);
+    const pending=JSON.parse(store.get(mineKey())||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<30*60000);
     if(mode==='chq'){
       $('#list').innerHTML=pending.map(()=>'<div class="item"><b>Your cheque: not ready yet</b></div>').join('')+results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>${esc(x.bank)} · ${esc(x.count)} cheque(s) · ₹${inr(x.total)}</b><small>${esc(x.by||'')}</small>${(x.issues||[]).map(t=>`<small style="color:var(--red)">${esc(t)}</small>`).join('')}${x.pdf?`<br><button data-i="${i}">Download slip PDF</button>`:''}</div>`).join('')||'<p class="small">No cheque slips yet.</p>';return}
     $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your bill — being read…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. ${Date.now()-parseInt(id)>10*60000?'Taking long — is a shop computer on with the app open?':''}</small></div>`).join('')+
@@ -170,7 +171,7 @@ $('#tabs').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m||m===mo
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
   $('#title').textContent=c?'Send a cheque photo':'Send a bill photo';$('#bankBox').hidden=!c;$('#pages').hidden=c;
   $('#send').textContent=c?'Send cheque':'Send bill';$('#h2').textContent=c?'Cheque slips':'Bills and CSVs';
-  $('#info').textContent=c?'Check the slip against the cheque before you print it.':'The CSV appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.';
+  $('#info').textContent=c?'Check the slip against the cheque before you print it. Slips are deleted after 30 minutes.':'The CSV appears here a few minutes after sending. Download it soon: photos and CSVs are deleted after 30 minutes.';
   photos=[];results=[];draw();$('#msg').className='msg';$('#list').innerHTML='<p class="small">Loading…</p>';refresh()});
 function start(){$('#tabs').hidden=false;$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
 $('#saveCode').addEventListener('click',()=>{store.set('code',$('#code').value.trim());if(loadCode())start();else alert0()});
