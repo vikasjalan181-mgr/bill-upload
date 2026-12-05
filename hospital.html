@@ -48,11 +48,12 @@ h2{font-size:22px;margin:26px 0 8px}
     <input id="galf" type="file" accept="image/*" multiple hidden>
     <p class="small">Take a photo of every cash sheet for the day, then send them together.</p>
     <div class="thumbs" id="thumbs"></div>
+    <div class="msg show good" id="nextRun" style="font-weight:600"></div>
     <button class="btn send" id="send" disabled>Send sheets</button>
     <div class="msg" id="msg"></div>
 
     <h2>Reports</h2>
-    <p class="small">The checked report (PDF) appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.</p>
+    <p class="small">The checked report (PDF) appears here after the next hourly check. Photos are deleted as soon as they are read. Reports stay here for 30 days.</p>
     <div id="list"><p class="small">Loading…</p></div>
   </section>
 </main>
@@ -109,7 +110,7 @@ $('#send').addEventListener('click',async()=>{
     if(r.status>=300)throw new Error('Could not send ('+r.status+')');
     const mine=JSON.parse(store.get('hmine')||'[]');mine.unshift(id);store.set('hmine',JSON.stringify(mine.slice(0,30)));
     photos.forEach(p=>URL.revokeObjectURL(p.u));photos=[];draw();
-    show($('#msg'),'Sheets sent ✓ The report will appear below in a few minutes.',true);refresh();
+    show($('#msg'),'Sheets sent ✓ The report will appear below after the next check.',true);refresh();
   }catch(e){show($('#msg'),esc(e.message)+'. Check the internet and send again.');btn.disabled=false}
 });
 
@@ -118,20 +119,28 @@ const cache={};let results=[];
 async function refresh(){
   try{
     const r=await gh('GET','/contents/out');
-    const files=r.status===200?r.body.filter(f=>f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,30):[];
+    const files=r.status===200?r.body.filter(f=>f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,40):[];
     results=[];
     for(const f of files){
       if(!cache[f.sha]){const g=await gh('GET','/contents/out/'+encodeURIComponent(f.name));if(g.status===200)cache[f.sha]=JSON.parse(b64utf8(g.body.content))}
       if(cache[f.sha])results.push(cache[f.sha]);
     }
     const done=new Set(results.map(x=>x.id));
-    const pending=JSON.parse(store.get('hmine')||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<45*60000);
-    $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your sheets — being checked…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. ${Date.now()-parseInt(id)>10*60000?'Taking long — is a shop computer on with the app open?':''}</small></div>`).join('')+
+    const pending=JSON.parse(store.get('hmine')||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<3*3600000);
+    $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your sheets — being checked…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. Waiting for the next check.</small></div>`).join('')+
       (results.length?results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>Cash report ${esc(x.date||'')}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}${x.ok?' · all checks OK':' · '+esc(x.issues||'has points to check')}</small><br>${x.pdf?`<button data-i="${i}">Download PDF</button>`:''}</div>`).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
   }catch(e){$('#list').innerHTML='<p class="small">Could not load the list — check the internet.</p>'}
 }
 $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const x=results[+i];
   const bytes=Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=x.file||'cash-report.pdf';document.body.appendChild(a);a.click();a.remove()});
+
+
+// Checks run in the cloud every hour at :50, 8:50 am – 11:50 pm India time.
+function nextRun(){const ist=new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000);const t=new Date(ist);t.setSeconds(0,0);
+  let h=ist.getHours();if(ist.getMinutes()>=50)h++;if(h<8)h=8;if(h>23){t.setDate(t.getDate()+1);h=8}t.setHours(h,50);
+  const mins=Math.round((t-ist)/60000),lab=t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
+  $('#nextRun').textContent=`Next check: ${lab} (in ${mins>=60?Math.floor(mins/60)+' h '+mins%60+' min':mins+' min'}). Checks run every hour at :50, from 8:50 am to 11:50 pm.`}
+nextRun();setInterval(nextRun,30000);
 
 function start(){$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
 $('#saveCode').addEventListener('click',()=>{store.set('hcode',$('#code').value.trim());if(loadCode())start();else alert0()});
