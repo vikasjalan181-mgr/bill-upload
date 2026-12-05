@@ -28,10 +28,27 @@ h2{font-size:22px;margin:26px 0 8px}
 .item b{display:block}.item small{color:var(--mute)}
 .item button{margin-top:8px;min-height:46px;padding:6px 16px;border:0;border-radius:10px;background:var(--ok);color:#fff;font:inherit;font-weight:800}
 .small{font-size:15px;color:var(--mute)}
+body{background:#fbf6f4}
+header{padding:22px 16px 58px;text-align:center}
+.tabs{display:flex;gap:6px;max-width:528px;margin:-36px auto 0;width:calc(100% - 32px);padding:6px;background:#fff;border-radius:20px;box-shadow:0 8px 24px #4a101022}
+.tabs button{flex:1;min-height:56px;border:0;border-radius:15px;background:transparent;color:var(--red);font:inherit;font-weight:800;cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--red);color:#fff}
+main{padding-top:22px}label[for=who],.lbl{display:block;font-weight:800;margin:0 0 6px}
+input[type=text]{background:#fff;border-radius:14px;min-height:56px}
+.banks{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:6px}
+.banks button{position:relative;min-height:92px;border:2px solid var(--line);border-radius:20px;background:#fff;color:var(--ink);font:inherit;font-size:26px;font-weight:800;line-height:1.1;cursor:pointer}
+.banks button small{display:block;font-size:13px;font-weight:600;color:var(--mute);margin-top:4px}
+.banks button[aria-pressed=true]{border-color:var(--red);background:var(--redbg);color:var(--red);box-shadow:0 0 0 2px var(--red)}
+.banks button[aria-pressed=true]::after{content:"\2713";position:absolute;top:8px;right:10px;width:24px;height:24px;border-radius:50%;background:var(--red);color:#fff;font-size:15px;line-height:24px}
+#bankBox{margin-top:16px}
+.btn{border-radius:18px}.gal{background:#fff}
+.item{background:#fff;border-radius:16px;padding:12px 16px}
+[hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header><h1>Send a bill photo</h1></header>
+<header><h1 id="title">Send a bill photo</h1></header>
+<nav class="tabs" id="tabs" hidden><button data-m="bill" aria-pressed="true">Make CSV</button><button data-m="chq" aria-pressed="false">Cheque slip</button></nav>
 <main>
   <section id="setup" hidden>
     <p>First time only: paste the <b>shop code</b> from Harsh here.</p>
@@ -42,17 +59,19 @@ h2{font-size:22px;margin:26px 0 8px}
   <section id="app" hidden>
     <label for="who">Your name</label>
     <input type="text" id="who" placeholder="e.g. Raju">
+    <div id="bankBox" hidden><span class="lbl" id="blbl">Bank to deposit in</span><div class="banks" id="banks" role="group" aria-labelledby="blbl"><button type="button" data-b="PNB" aria-pressed="false">PNB<small>Punjab National Bank</small></button><button type="button" data-b="HDFC" aria-pressed="false">HDFC<small>HDFC Bank</small></button></div><input type="hidden" id="bank"></div>
     <label class="btn cam" for="camf">Take photo with camera</label>
     <input id="camf" type="file" accept="image/*" capture="environment" hidden>
     <label class="btn gal" for="galf">Choose from gallery</label>
     <input id="galf" type="file" accept="image/*" multiple hidden>
-    <p class="small">If the bill has several pages, take a photo of each page, then send them together.</p>
+    <p class="small" id="pages">If the bill has several pages, take a photo of each page, then send them together.</p>
     <div class="thumbs" id="thumbs"></div>
     <button class="btn send" id="send" disabled>Send bill</button>
     <div class="msg" id="msg"></div>
 
-    <h2>Bills and CSVs</h2>
-    <p class="small">The CSV appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.</p>
+    <h2 id="h2">Bills and CSVs</h2>
+    <p class="small" id="info">The CSV appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.</p>
+    <button class="btn gal" id="ref">&#8635; Refresh</button>
     <div id="list"><p class="small">Loading…</p></div>
   </section>
 </main>
@@ -63,7 +82,8 @@ const $=s=>document.querySelector(s);
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const inr=n=>(Number(n)||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const store={get:k=>{try{return localStorage.getItem(k)}catch(e){return null}},set:(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}}};
-let R='',T='',photos=[];
+let R='',T='',photos=[],mode='bill';
+const dir=n=>mode==='chq'?'chq/'+n:n, mineKey=()=>mode==='chq'?'minechq':'mine';
 
 // code can arrive in the link: #c=owner/repo|token
 if(location.hash.startsWith('#c=')){store.set('code',decodeURIComponent(location.hash.slice(3)));history.replaceState(null,'',location.pathname)}
@@ -96,46 +116,63 @@ $('#thumbs').addEventListener('click',e=>{const i=e.target.dataset.i;if(i!=null)
 const toB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(',')[1]);r.onerror=rej;r.readAsDataURL(b)});
 
 $('#send').addEventListener('click',async()=>{
+  if(mode==='chq'&&!$('#bank').value){show($('#msg'),'Please choose PNB or HDFC.');return}
+  if(mode==='chq'){let ok=false;try{const r=await gh('GET','');ok=r.status===200&&r.body.private===true}catch(e){}
+    if(!ok){show($('#msg'),'Cheques cannot be sent: the photo box is not private (or no internet). Tell the owner.');return}}
   const who=$('#who').value.trim();if(!who){show($('#msg'),'Please type your name first.');$('#who').focus();return}
   store.set('who',who);const btn=$('#send');btn.disabled=true;
   const id=Date.now()+'-'+Math.random().toString(36).slice(2,6);
   try{
     for(let i=0;i<photos.length;i++){
       show($('#msg'),`Sending… page ${i+1}/${photos.length}`,true);
-      const r=await gh('PUT',`/contents/inbox/${id}/p${String(i+1).padStart(2,'0')}.jpg`,{message:'bill',content:await toB64(photos[i].b)});
+      const r=await gh('PUT',`/contents/${dir('inbox')}/${id}/p${String(i+1).padStart(2,'0')}.jpg`,{message:'bill',content:await toB64(photos[i].b)});
       if(r.status>=300)throw new Error(r.status===401?'Shop code is wrong':'Could not send ('+r.status+')');
     }
-    const r=await gh('PUT',`/contents/inbox/${id}/ready.json`,{message:'ready',content:utf8b64(JSON.stringify({by:who,n:photos.length,at:Date.now()}))});
+    const r=await gh('PUT',`/contents/${dir('inbox')}/${id}/ready.json`,{message:'ready',content:utf8b64(JSON.stringify({by:who,n:photos.length,at:Date.now(),...(mode==='chq'?{bank:$('#bank').value}:{})}))});
     if(r.status>=300)throw new Error('Could not send ('+r.status+')');
-    const mine=JSON.parse(store.get('mine')||'[]');mine.unshift(id);store.set('mine',JSON.stringify(mine.slice(0,30)));
+    const mine=JSON.parse(store.get(mineKey())||'[]');mine.unshift(id);store.set(mineKey(),JSON.stringify(mine.slice(0,30)));
     photos.forEach(p=>URL.revokeObjectURL(p.u));photos=[];draw();
-    show($('#msg'),'Bill sent ✓ The CSV will appear below in a few minutes.',true);refresh();
+    show($('#msg'),mode==='chq'?'Cheque sent ✓ Press Refresh to see if the slip is ready.':'Bill sent ✓ The CSV will appear below in a few minutes.',true);refresh();
   }catch(e){show($('#msg'),esc(e.message)+'. Check the internet and send again.');btn.disabled=false}
 });
 
 // results
 const cache={};let results=[];
 async function refresh(){
+  const m=mode;
   try{
-    const r=await gh('GET','/contents/out');
-    const files=r.status===200?r.body.filter(f=>f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name)).slice(0,30):[];
+    const r=await gh('GET','/contents/'+dir('out'));
+    const files=r.status===200?r.body.filter(f=>f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name)).filter(f=>m!=='chq'||JSON.parse(store.get('minechq')||'[]').includes(f.name.slice(0,-5))).slice(0,30):[];
     results=[];
     for(const f of files){
-      if(!cache[f.sha]){const g=await gh('GET','/contents/out/'+encodeURIComponent(f.name));if(g.status===200)cache[f.sha]=JSON.parse(b64utf8(g.body.content))}
+      if(!cache[f.sha]){const g=await gh('GET','/contents/'+dir('out')+'/'+encodeURIComponent(f.name));if(g.status===200)cache[f.sha]=JSON.parse(b64utf8(g.body.content))}
       if(cache[f.sha])results.push(cache[f.sha]);
     }
+    if(m!==mode)return;
     const done=new Set(results.map(x=>x.id));
-    const pending=JSON.parse(store.get('mine')||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<45*60000);
+    const pending=JSON.parse(store.get(mineKey())||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<45*60000);
+    if(mode==='chq'){
+      $('#list').innerHTML=pending.map(()=>'<div class="item"><b>Your cheque: not ready yet</b></div>').join('')+results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>${esc(x.bank)} · ${esc(x.count)} cheque(s) · ₹${inr(x.total)}</b><small>${esc(x.by||'')}</small>${(x.issues||[]).map(t=>`<small style="color:var(--red)">${esc(t)}</small>`).join('')}${x.pdf?`<br><button data-i="${i}">Download slip PDF</button>`:''}</div>`).join('')||'<p class="small">No cheque slips yet.</p>';return}
     $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your bill — being read…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. ${Date.now()-parseInt(id)>10*60000?'Taking long — is a shop computer on with the app open?':''}</small></div>`).join('')+
       (results.length?results.map((x,i)=>{const b=x.bill||{};return `<div class="item ${x.ok?'ok':'x'}"><b>${esc(b.supplier||'Bill')} · ${esc(b.bill_no||'')} · ₹${inr(b.grand_total)}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</small><br>${x.ok&&x.csv?`<button data-i="${i}">Download CSV</button>`:`<small style="color:var(--red)">Totals do not match — fix it on a shop computer.</small>`}</div>`}).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
   }catch(e){$('#list').innerHTML='<p class="small">Could not load the list — check the internet.</p>'}
 }
 $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const x=results[+i];
-  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x.csv],{type:'text/csv'}));a.download=x.file||'bill.csv';document.body.appendChild(a);a.click();a.remove()});
+  const blob=mode==='chq'?new Blob([Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0))],{type:'application/pdf'}):new Blob([x.csv],{type:'text/csv'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=x.file||(mode==='chq'?'slip.pdf':'bill.csv');document.body.appendChild(a);a.click();a.remove()});
 
 
 
-function start(){$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
+$('#banks').addEventListener('click',e=>{const b=e.target.closest('button[data-b]');if(!b)return;$('#bank').value=b.dataset.b;$('#msg').className='msg';
+  document.querySelectorAll('#banks button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+$('#ref').addEventListener('click',refresh);
+$('#tabs').addEventListener('click',e=>{const m=e.target.dataset.m;if(!m||m===mode)return;mode=m;const c=m==='chq';
+  document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===m));
+  $('#title').textContent=c?'Send a cheque photo':'Send a bill photo';$('#bankBox').hidden=!c;$('#pages').hidden=c;
+  $('#send').textContent=c?'Send cheque':'Send bill';$('#h2').textContent=c?'Cheque slips':'Bills and CSVs';
+  $('#info').textContent=c?'Check the slip against the cheque before you print it.':'The CSV appears here a few minutes after sending. Photos are deleted automatically within 30 minutes.';
+  photos=[];results=[];draw();$('#msg').className='msg';$('#list').innerHTML='<p class="small">Loading…</p>';refresh()});
+function start(){$('#tabs').hidden=false;$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
 $('#saveCode').addEventListener('click',()=>{store.set('code',$('#code').value.trim());if(loadCode())start();else alert0()});
 function alert0(){$('#code').style.borderColor='var(--red)'}
 if(loadCode())start();else $('#setup').hidden=false;
