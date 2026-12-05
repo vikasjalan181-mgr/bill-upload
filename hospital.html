@@ -135,11 +135,11 @@ $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)re
   const bytes=Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0));const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));a.download=x.file||'cash-report.pdf';document.body.appendChild(a);a.click();a.remove()});
 
 
-// Checks run in the cloud every hour at :50, 8:50 am – 11:50 pm India time.
+// Checks run in the cloud every hour on the hour, 8:00 am – 11:00 pm India time.
 function nextRun(){const ist=new Date(Date.now()+(330+new Date().getTimezoneOffset())*60000);const t=new Date(ist);t.setSeconds(0,0);
-  let h=ist.getHours();if(ist.getMinutes()>=50)h++;if(h<8)h=8;if(h>23){t.setDate(t.getDate()+1);h=8}t.setHours(h,50);
+  let h=ist.getHours();if(ist.getMinutes()>0||ist.getSeconds()>0)h++;if(h<8)h=8;if(h>23){t.setDate(t.getDate()+1);h=8}t.setHours(h,0);
   const mins=Math.round((t-ist)/60000),lab=t.toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'});
-  $('#nextRun').textContent=`Next check: ${lab} (in ${mins>=60?Math.floor(mins/60)+' h '+mins%60+' min':mins+' min'}). Checks run every hour at :50, from 8:50 am to 11:50 pm.`}
+  $('#nextRun').textContent=`Next check: ${lab} (in ${mins>=60?Math.floor(mins/60)+' h '+mins%60+' min':mins+' min'}). Checks run every hour on the hour, from 8:00 am to 11:00 pm.`}
 nextRun();setInterval(nextRun,30000);
 
 function start(){$('#setup').hidden=true;$('#app').hidden=false;$('#who').value=store.get('who')||'';refresh();setInterval(refresh,30000)}
