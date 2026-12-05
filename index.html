@@ -153,12 +153,19 @@ async function refresh(){
     results=results.filter(x=>Date.now()-x.at<30*60000);
     const pending=JSON.parse(store.get(mineKey())||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<30*60000);
     if(mode==='chq'){
-      $('#list').innerHTML=pending.map(()=>'<div class="item"><b>Your cheque: not ready yet</b></div>').join('')+results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>${esc(x.bank)} · ${esc(x.count)} cheque(s) · ₹${inr(x.total)}</b><small>${esc(x.by||'')}</small>${(x.issues||[]).map(t=>`<small style="color:var(--red)">${esc(t)}</small>`).join('')}${x.pdf?`<br><button data-i="${i}">Download slip PDF</button>`:''}</div>`).join('')||'<p class="small">No cheque slips yet.</p>';return}
+      $('#list').innerHTML=pending.map(()=>'<div class="item"><b>Your cheque: not ready yet</b></div>').join('')+results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>${esc(x.bank)} · ${esc(x.count)} cheque(s) · ₹${inr(x.total)}</b><small>${esc(x.by||'')}</small>${(x.issues||[]).map(t=>`<small style="color:var(--red)">${esc(t)}</small>`).join('')}${x.pdf?`<br><button data-i="${i}" data-p="1">Print</button> <button data-i="${i}">Download slip PDF</button>`:''}</div>`).join('')||'<p class="small">No cheque slips yet.</p>';return}
     $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your bill — being read…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. ${Date.now()-parseInt(id)>10*60000?'Taking long — is a shop computer on with the app open?':''}</small></div>`).join('')+
       (results.length?results.map((x,i)=>{const b=x.bill||{};return `<div class="item ${x.ok?'ok':'x'}"><b>${esc(b.supplier||'Bill')} · ${esc(b.bill_no||'')} · ₹${inr(b.grand_total)}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}</small><br>${x.ok&&x.csv?`<button data-i="${i}">Download CSV</button>`:`<small style="color:var(--red)">Totals do not match — fix it on a shop computer.</small>`}</div>`}).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
   }catch(e){$('#list').innerHTML='<p class="small">Could not load the list — check the internet.</p>'}
 }
+// Print: the slip pages are the JPEGs inside the PDF; only they go to the printer.
+const PRNCSS='#prn{display:none}@media print{@page{size:A4 landscape;margin:0}html,body{margin:0!important;padding:0!important;background:#fff!important}body>*{display:none!important}body>#prn{display:block!important}#prn img{display:block;width:100%;height:auto;max-height:100vh;object-fit:contain;break-inside:avoid}#prn img+img{break-before:page}}';
+function slipImages(b64){const s=atob(b64),out=[];let i=0;while((i=s.indexOf('/DCTDecode',i))>=0){const a=s.indexOf('\xff\xd8\xff',i),e=s.indexOf('endstream',a);if(a<0||e<0)break;const d=s.slice(a,e);out.push('data:image/jpeg;base64,'+btoa(d.slice(0,d.lastIndexOf('\xff\xd9')+2)));i=e}return out}
+async function preparePrint(b64){let box=document.getElementById('prn');if(!box){const st=document.createElement('style');st.textContent=PRNCSS;document.head.append(st);box=document.createElement('div');box.id='prn';document.body.append(box)}
+  const urls=slipImages(b64);if(!urls.length)throw new Error('No slip pages found');
+  box.replaceChildren(...urls.map(u=>{const im=new Image();im.src=u;return im}));await Promise.all([...box.children].map(im=>im.decode().catch(()=>{})))}
 $('#list').addEventListener('click',e=>{const i=e.target.dataset.i;if(i==null)return;const x=results[+i];
+  if(e.target.dataset.p){preparePrint(x.pdf).then(()=>window.print()).catch(()=>{show($('#msg'),'Could not print. Use Download slip PDF.')});return}
   const blob=mode==='chq'?new Blob([Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0))],{type:'application/pdf'}):new Blob([x.csv],{type:'text/csv'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=x.file||(mode==='chq'?'slip.pdf':'bill.csv');document.body.appendChild(a);a.click();a.remove()});
 
