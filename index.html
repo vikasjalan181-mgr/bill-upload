@@ -89,8 +89,8 @@ const dir=n=>mode==='chq'?'chq/'+n:n, mineKey=()=>mode==='chq'?'minechq':'mine';
 if(location.hash.startsWith('#c=')){store.set('code',decodeURIComponent(location.hash.slice(3)));history.replaceState(null,'',location.pathname)}
 function loadCode(){const c=(store.get('code')||'').trim();const m=c.match(/^([\w.-]+\/[\w.-]+)\|(\S+)$/);if(!m)return false;R=m[1];T=m[2];return true}
 
-async function gh(method,path,body){
-  const r=await fetch('https://api.github.com/repos/'+R+path,{method,headers:{Authorization:'Bearer '+T,Accept:'application/vnd.github+json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
+async function gh(method,path,body,accept){
+  const r=await fetch('https://api.github.com/repos/'+R+path,{method,headers:{Authorization:'Bearer '+T,Accept:accept||'application/vnd.github+json'},body:body?JSON.stringify(body):undefined,cache:'no-store'});
   let j=null;try{j=await r.json()}catch(e){}
   return {status:r.status,body:j};
 }
@@ -102,7 +102,7 @@ function show(el,html,ok){el.innerHTML=html;el.className='msg show '+(ok?'good':
 // photos: shrink under ~900 KB so the computer can read them
 async function shrink(file){
   const img=await createImageBitmap(file);
-  for(const [m,q] of [[1800,.82],[1600,.72],[1400,.65],[1200,.6]]){
+  for(const [m,q] of [[2600,.82],[2400,.75],[2200,.7],[2000,.65],[1800,.6],[1500,.55]]){
     const s=Math.min(1,m/Math.max(img.width,img.height)),c=document.createElement('canvas');
     c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
     const b=await new Promise(r=>c.toBlob(r,'image/jpeg',q));if(b.size<900000)return b;
@@ -145,7 +145,7 @@ async function refresh(){
     const files=r.status===200?r.body.filter(f=>f.name.endsWith('.json')).sort((a,b)=>b.name.localeCompare(a.name)).filter(f=>m!=='chq'||JSON.parse(store.get('minechq')||'[]').includes(f.name.slice(0,-5))).slice(0,30):[];
     results=[];
     for(const f of files){
-      if(!cache[f.sha]){const g=await gh('GET','/contents/'+dir('out')+'/'+encodeURIComponent(f.name));if(g.status===200)cache[f.sha]=JSON.parse(b64utf8(g.body.content))}
+      if(!cache[f.sha]){const g=await gh('GET','/contents/'+dir('out')+'/'+encodeURIComponent(f.name));if(g.status===200){if(g.body.content)cache[f.sha]=JSON.parse(b64utf8(g.body.content));else{const w=await gh('GET','/contents/'+dir('out')+'/'+encodeURIComponent(f.name),null,'application/vnd.github.raw+json');if(w.status===200&&w.body)cache[f.sha]=w.body}}}
       if(cache[f.sha])results.push(cache[f.sha]);
     }
     if(m!==mode)return;
@@ -163,7 +163,7 @@ async function keep(x){if(x.at+30*60000-Date.now()>=5*60000)return;const p='/con
   const d=JSON.parse(b64utf8(r.body.content));d.at=Math.max(d.at,Date.now()-25*60000);
   if((await gh('PUT',p,{message:'update',content:utf8b64(JSON.stringify(d)),sha:r.body.sha})).status<300)x.at=d.at}
 // Print: the slip pages are the JPEGs inside the PDF; only they go to the printer.
-const PRNCSS='#prn{display:none}@media print{@page{size:A4 landscape;margin:0}html,body{margin:0!important;padding:0!important;background:#fff!important}body>*{display:none!important}body>#prn{display:block!important}#prn img{display:block;width:100%;height:auto;max-height:100vh;object-fit:contain;break-inside:avoid}#prn img+img{break-before:page}}';
+const PRNCSS='#prn{display:none}@media print{@page{size:A4 landscape;margin:0}html,body{margin:0!important;padding:0!important;background:#fff!important;height:auto!important;overflow:hidden!important}body>*{display:none!important}body>#prn{display:block!important;margin:0;padding:0}#prn img{display:block;width:296mm;height:209mm;margin:0;object-fit:contain;break-inside:avoid;break-after:page}#prn img:last-child{break-after:auto}}';
 function slipImages(b64){const s=atob(b64),out=[];let i=0;while((i=s.indexOf('/DCTDecode',i))>=0){const a=s.indexOf('\xff\xd8\xff',i),e=s.indexOf('endstream',a);if(a<0||e<0)break;const d=s.slice(a,e);out.push('data:image/jpeg;base64,'+btoa(d.slice(0,d.lastIndexOf('\xff\xd9')+2)));i=e}return out}
 async function preparePrint(b64){let box=document.getElementById('prn');if(!box){const st=document.createElement('style');st.textContent=PRNCSS;document.head.append(st);box=document.createElement('div');box.id='prn';document.body.append(box)}
   const urls=slipImages(b64);if(!urls.length)throw new Error('No slip pages found');
