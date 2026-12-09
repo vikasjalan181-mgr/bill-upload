@@ -128,7 +128,7 @@ async function refresh(){
     const done=new Set(results.map(x=>x.id));
     const pending=JSON.parse(store.get('hmine')||'[]').filter(id=>!done.has(id)&&Date.now()-parseInt(id)<3*3600000);
     $('#list').innerHTML=pending.map(id=>`<div class="item"><b>Your sheets — being checked…</b><small>${new Date(parseInt(id)).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'})} sent. Waiting for the next check.</small></div>`).join('')+
-      (results.length?results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>Cash report ${esc(x.date||'')}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}${x.ok?' · all checks OK':' · '+esc(x.issues||'has points to check')}</small><br>${x.pdf?`<button data-i="${i}">Download PDF</button> <button data-s="${i}" style="background:#25d366;color:#0b2e13">Share on WhatsApp</button>`:''}</div>`).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
+      (results.length?results.map((x,i)=>`<div class="item ${x.ok?'ok':'x'}"><b>Cash report ${esc(x.date||'')}</b><small>${esc(x.by||'')} · ${new Date(x.at).toLocaleString('en-IN',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'})}${x.ok?' · all checks OK':' · '+esc(x.issues||'has points to check')}</small><br>${x.pdf?`<button data-i="${i}">Download PDF</button> <button data-s="${i}" style="background:#fff;color:var(--ok);border:2px solid var(--ok)">Share</button>`:''}</div>`).join(''):(pending.length?'':'<p class="small">No bills yet.</p>'));
   }catch(e){$('#list').innerHTML='<p class="small">Could not load the list — check the internet.</p>'}
 }
 function pdfFile(x){const bytes=Uint8Array.from(atob(x.pdf),c=>c.charCodeAt(0));return new File([bytes],x.file||'cash-report.pdf',{type:'application/pdf'})}
@@ -137,13 +137,14 @@ $('#list').addEventListener('click',async e=>{
   const d=e.target.dataset;
   if(d.i!=null){saveFile(pdfFile(results[+d.i]));return}
   if(d.s!=null){
-    const x=results[+d.s],f=pdfFile(x),text='Cash report '+(x.date||'');
+    const x=results[+d.s],f=pdfFile(x),title='Cash report '+(x.date||'');
+    const text=title+' - '+(x.by||'')+(x.ok?' - all checks OK':' - '+(x.issues||'has points to check'));
+    if(!navigator.share){saveFile(f);show($('#msg'),'Sharing is not available in this browser. The PDF was downloaded. Open WhatsApp and attach it from Downloads.',true);window.scrollTo({top:0,behavior:'smooth'});return}
     try{
-      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title:text,text});return}
-    }catch(err){if(err&&err.name==='AbortError')return}
-    saveFile(f);
-    show($('#msg'),'Your phone cannot share the file directly. The PDF was downloaded. Open WhatsApp and attach it from Downloads.',true);
-    window.scrollTo({top:0,behavior:'smooth'});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){await navigator.share({files:[f],title,text});return}
+      await navigator.share({title,text});
+      show($('#msg'),'Only the report summary was shared, because this browser cannot attach files. To send the PDF, tap Download PDF and attach it in WhatsApp.',true);
+    }catch(err){if(!err||err.name!=='AbortError'){saveFile(f);show($('#msg'),'Could not share. The PDF was downloaded. Open WhatsApp and attach it from Downloads.',true);window.scrollTo({top:0,behavior:'smooth'})}}
   }
 });
 
